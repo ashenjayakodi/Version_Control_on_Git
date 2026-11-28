@@ -34,7 +34,7 @@ public sealed partial class GitARInterface
             quizChoices[i].colors = colors;
         }
         quizNext = Action("Next question", quizCard, Cyan, NextQuiz);
-        quizBack = Action("Back to lesson", quizCard, Muted, () => { app.Narration.Stop(); quizShade.gameObject.SetActive(false); });
+        quizBack = Action("Back to lesson", quizCard, Muted, () => { quizShade.gameObject.SetActive(false); app.Narration.Play("Lesson" + (lessonStep + 1)); });
         quizShade.gameObject.SetActive(false);
     }
     void LayoutQuiz(bool portrait, float panelWidth)
@@ -62,6 +62,7 @@ public sealed partial class GitARInterface
         PositionQuizButton(quizNext, 32, portrait ? 1090 : 650, buttonWidth, portrait ? 110 : 70, portrait ? 34 : 22);
         PositionQuizButton(quizBack, 48 + buttonWidth, portrait ? 1090 : 650, buttonWidth, portrait ? 110 : 70, portrait ? 32 : 22);
         LayoutNarrationControls(portrait, panelWidth);
+        LayoutLesson(portrait, panelWidth);
     }
     static void PositionQuizButton(Button button, float x, float y, float width, float height, float font)
     {

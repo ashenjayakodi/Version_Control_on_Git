@@ -55,6 +55,7 @@ public sealed partial class GitARInterface : MonoBehaviour
         place = Action("Place graph", safe, Cyan, app.PlaceOnSurface);
         BuildQuiz();
         BuildNarrationControls();
+        BuildLessonControls();
         Layout(); Refresh();
     }
     void Update()
@@ -101,6 +102,7 @@ public sealed partial class GitARInterface : MonoBehaviour
         pr.anchoredPosition = new Vector2(0, -50); pr.sizeDelta = new Vector2(portrait ? 420 : 300, portrait ? 120 : 62);
         place.GetComponentInChildren<TextMeshProUGUI>().fontSize = portrait ? 36 : 19;
         LayoutQuiz(portrait, panelWidth);
+        LayoutLesson(portrait, panelWidth);
     }
     static void SetTextLayout(TextMeshProUGUI text, float font, float x, float y, float width, float height)
     {
@@ -127,6 +129,7 @@ public sealed partial class GitARInterface : MonoBehaviour
         place.gameObject.SetActive(app.IsMobileAR && !app.IsPlaced); place.interactable = app.CanPlace;
         hint.gameObject.SetActive(app.IsMobileAR && !app.IsPlaced);
         hint.text = "SCAN A SURFACE\nAim at a table or floor, then place your graph.";
+        RefreshLesson();
     }
     RectTransform Rect(string name, Transform parent)
     {

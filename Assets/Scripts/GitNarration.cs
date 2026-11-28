@@ -7,7 +7,8 @@ public sealed class GitNarration : MonoBehaviour
     public static readonly string[] ClipKeys = {
         "Intro", "Scan", "Placed", "Commit", "Branch", "Switch", "Merge", "NothingToMerge",
         "Conflict", "Resolved", "Reset", "Question1", "Question2", "Question3", "Question4",
-        "Question5", "Answer1", "Answer2", "Answer3", "Answer4", "Answer5", "QuizComplete"
+        "Question5", "Answer1", "Answer2", "Answer3", "Answer4", "Answer5", "QuizComplete",
+        "Lesson1", "Lesson2", "Lesson3", "Lesson4", "Lesson5", "Lesson6", "Lesson7", "Lesson8", "Lesson9", "Lesson10"
     };
     const string MutePreference = "GitAR.NarrationMuted";
     readonly Dictionary<string, AudioClip> clips = new Dictionary<string, AudioClip>();

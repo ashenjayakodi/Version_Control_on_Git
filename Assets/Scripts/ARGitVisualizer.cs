@@ -16,6 +16,7 @@ public class ARGitVisualizer : MonoBehaviour
     public TextMeshProUGUI statusAndCodeText;
     public GitRepositoryModel Repository { get; private set; }
     public GitNarration Narration { get; private set; }
+    public int LessonStep { get; private set; }
     public bool IsPlaced => graphRoot != null;
     public bool IsMobileAR { get; private set; }
     public string PlacementStatus { get; private set; }
@@ -62,7 +63,7 @@ public class ARGitVisualizer : MonoBehaviour
         if (!viewCamera) { PlacementStatus = "Camera missing. Open Assets/Scenes/GitARScene."; return; }
         viewCamera.nearClipPlane = 0.01f;
         if (IsMobileAR) SetupMobileAR(); else SetupPreview();
-        Narration.Play(IsMobileAR ? "Scan" : "Intro");
+        Narration.Play(IsMobileAR ? "Scan" : "Lesson1");
     }
     void SetupMobileAR()
     {
@@ -121,7 +122,7 @@ public class ARGitVisualizer : MonoBehaviour
             }
             // Frame the visible history, rather than a large empty tabletop.
             float historyWidth = Mathf.Min(1.05f, (Repository.Commits.Count - 1) * 0.13f);
-            float frameWidth = Mathf.Clamp(historyWidth + 0.25f, 0.70f, 1.30f);
+            float frameWidth = Mathf.Clamp(historyWidth + 0.25f, 0.95f, 1.30f);
             float distance = Mathf.Max(0.95f, frameWidth / Mathf.Max(0.35f, viewCamera.aspect)) * previewZoom;
             viewCamera.transform.position = Quaternion.Euler(0, orbit, 0) * new Vector3(0, distance * Mathf.Tan(previewElevation * Mathf.Deg2Rad), -distance);
             // Keep the graph above the bottom controls in the portrait preview.
@@ -186,7 +187,7 @@ public class ARGitVisualizer : MonoBehaviour
             var towardViewer = Vector3.ProjectOnPlane(viewCamera.transform.position - pose.position, Vector3.up);
             pose.rotation = towardViewer.sqrMagnitude > 0.001f ? Quaternion.LookRotation(-towardViewer) : Quaternion.identity;
             PlaceGraph(pose); graphRoot.transform.SetParent(anchor.transform, true); reticle.SetActive(false);
-            Narration.Play("Placed");
+            Narration.Play("Lesson" + (LessonStep + 1));
         }
         catch (Exception exception)
         {
@@ -198,6 +199,7 @@ public class ARGitVisualizer : MonoBehaviour
     {
         graphRoot = new GameObject("Git repository graph"); graphRoot.transform.SetPositionAndRotation(pose.position, pose.rotation); Redraw();
     }
+    public void ApplyLessonStep(int step) { GitGuidedLesson.Apply(Repository, step); LessonStep = step; if (IsPlaced) Redraw(); }
     public void GitCommit() { if (CanEdit()) { Repository.CommitChanges(); Redraw(); Narration.Play("Commit"); } }
     public void GitBranchOrSwitch()
     {

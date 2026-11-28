@@ -42,6 +42,7 @@ public static class GitARProjectTools
     {
         TestModel();
         TestQuiz();
+        TestGuidedLesson();
         TestNarrationClips();
         Check(EditorBuildSettings.scenes.Any(s => s.enabled && s.path == ScenePath), "GitARScene included in build");
         var settings = XRGeneralSettingsPerBuildTarget.XRGeneralSettingsForBuildTarget(BuildTargetGroup.Android);
@@ -98,6 +99,20 @@ public static class GitARProjectTools
         Check(quiz.Score == 0 && quiz.Answered, "Incorrect answers receive no point");
         quiz.Reset();
         Check(!quiz.Complete && !quiz.Answered && quiz.Index == 0 && quiz.Score == 0, "Quiz retry clears previous answers and score");
+    }
+    static void TestGuidedLesson()
+    {
+        var repo = new GitRepositoryModel();
+        int[] counts = { 1, 2, 2, 3, 3, 4, 5, 7, 8, 8 };
+        for (int repeat = 0; repeat < 2; repeat++)
+        for (int i = 0; i < GitGuidedLesson.Count; i++)
+        {
+            int step = repeat == 0 ? i : GitGuidedLesson.Count - 1 - i;
+            GitGuidedLesson.Apply(repo, step);
+            Check(repo.Commits.Count == counts[step], "Guided step " + (step + 1) + " restores exact history");
+            Check(repo.Conflict == (step == 7), "Conflict state is correct at step " + (step + 1));
+            Check(repo.OnFeature == (step == 2 || step == 3), "HEAD is correct at step " + (step + 1));
+        }
     }
     static void TestNarrationClips()
     {
