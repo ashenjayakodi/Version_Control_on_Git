@@ -20,7 +20,9 @@ Cyan is main, violet is feature/auth, gold is HEAD. Branch creation moves a poin
 
 When you finish exploring the whole lesson, tap **Finish lesson & quiz**. Answer five multiple-choice questions about commits, branches, HEAD, merges and conflicts. Each answer shows a short explanation; the result screen gives your score out of five. Use **Try again** to restart the quiz, or **Back to lesson** to return to the same graph. The quiz does not interrupt individual Git actions.
 
-The desktop preview uses a virtual plinth. Hold the right mouse button to orbit. This preview does not validate real camera tracking.
+The desktop preview uses a virtual plinth and an angled 3D camera. Hold the right mouse button and drag to rotate horizontally or vertically; scroll to zoom and use Recenter to restore the view. This preview does not validate real camera tracking.
+
+For a sharp editor preview, choose the fixed Full HD portrait resolution in the Game view and fit it to the window using the Scale slider. A low-resolution aspect-ratio preview enlarged above 1x can look blurry. The mobile renderer uses full render scale and 4x MSAA; its performance still needs checking on the target phone.
 
 ## Android AR
 

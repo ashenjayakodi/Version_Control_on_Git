@@ -34,7 +34,9 @@ public class ARGitVisualizer : MonoBehaviour
     bool validSurface, placing;
     int placementGeneration;
     Material railMat, stageMat;
-    float orbit;
+    float orbit = 25f;
+    float previewElevation = 32f;
+    float previewZoom = 1f;
 
     void Awake()
     {
@@ -94,17 +96,33 @@ public class ARGitVisualizer : MonoBehaviour
         previewStage.transform.position = new Vector3(0, -0.045f, 0);
         previewStage.transform.localScale = new Vector3(1.3f, 0.04f, 0.85f);
         PlaceGraph(new Pose(Vector3.zero, Quaternion.identity));
-        PlacementStatus = "DESKTOP PREVIEW / Hold right mouse to orbit";
+        PlacementStatus = "3D PREVIEW / Right-drag to rotate / Scroll to zoom";
     }
     void Update()
     {
         if (IsMobileAR) UpdatePlacement();
         else if (viewCamera)
         {
-            if (Mouse.current != null && Mouse.current.rightButton.isPressed) orbit += Mouse.current.delta.ReadValue().x * 0.15f;
-            float distance = Mathf.Max(1.5f, 1.25f / Mathf.Max(0.35f, viewCamera.aspect));
-            viewCamera.transform.position = Quaternion.Euler(0, orbit, 0) * new Vector3(0, distance * 0.68f, -distance);
-            viewCamera.transform.LookAt(new Vector3(0, 0.02f, 0));
+            if (Mouse.current != null)
+            {
+                if (Mouse.current.rightButton.isPressed)
+                {
+                    var delta = Mouse.current.delta.ReadValue();
+                    orbit += delta.x * 0.15f;
+                    previewElevation = Mathf.Clamp(previewElevation - delta.y * 0.12f, 15f, 65f);
+                }
+                float wheel = Mouse.current.scroll.ReadValue().y;
+                // Support both normalized wheel steps and older raw Windows deltas.
+                if (Mathf.Abs(wheel) > 20f) wheel /= 120f;
+                previewZoom = Mathf.Clamp(previewZoom * Mathf.Exp(-wheel * 0.16f), 0.65f, 1.8f);
+            }
+            // Frame the visible history, rather than a large empty tabletop.
+            float historyWidth = Mathf.Min(1.05f, (Repository.Commits.Count - 1) * 0.13f);
+            float frameWidth = Mathf.Clamp(historyWidth + 0.25f, 0.70f, 1.30f);
+            float distance = Mathf.Max(0.95f, frameWidth / Mathf.Max(0.35f, viewCamera.aspect)) * previewZoom;
+            viewCamera.transform.position = Quaternion.Euler(0, orbit, 0) * new Vector3(0, distance * Mathf.Tan(previewElevation * Mathf.Deg2Rad), -distance);
+            // Keep the graph above the bottom controls in the portrait preview.
+            viewCamera.transform.LookAt(new Vector3(0, -0.10f, -0.03f));
         }
         if (head)
         {
@@ -191,7 +209,7 @@ public class ARGitVisualizer : MonoBehaviour
     public void ResetRepository() { Repository.Reset(); if (IsPlaced) Redraw(); }
     public void Reposition()
     {
-        if (!IsMobileAR) { orbit = 0; return; }
+        if (!IsMobileAR) { orbit = 25f; previewElevation = 32f; previewZoom = 1f; return; }
         placementGeneration++;
         if (graphRoot) { graphRoot.SetActive(false); Destroy(graphRoot); } graphRoot = null;
         if (anchor) anchors.TryRemoveAnchor(anchor); anchor = null;
