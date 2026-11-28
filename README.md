@@ -18,13 +18,15 @@ An empty **Untitled** scene after cloning does not mean your assets are missing.
 Commit > Create branch > Commit > Switch to main > Commit > Merge to main.
 Cyan is main, violet is feature/auth, gold is HEAD. Branch creation moves a pointer without creating a commit. Merge uses an explicit `--no-ff` lesson so two parents remain visible. Conflict lesson stages different edits to one line; Resolve chooses timeout = 60 and creates a merge commit. Reset starts a new lesson. History is limited to 24 commits to keep a phone-sized graph usable.
 
+When you finish exploring the whole lesson, tap **Finish lesson & quiz**. Answer five multiple-choice questions about commits, branches, HEAD, merges and conflicts. Each answer shows a short explanation; the result screen gives your score out of five. Use **Try again** to restart the quiz, or **Back to lesson** to return to the same graph. The quiz does not interrupt individual Git actions.
+
 The desktop preview uses a virtual plinth. Hold the right mouse button to orbit. This preview does not validate real camera tracking.
 
 ## Android AR
 
 - Install Android Build Support, SDK/NDK and OpenJDK for this editor through Unity Hub.
 - Build Profiles > Android > Switch Platform. GitARScene is the application build scene.
-- Project uses AR Foundation/ARCore 6.3.5, ARCore enabled on Android, IL2CPP + ARM64, OpenGLES3, minimum Android API 25, and AR camera background renderer features.
+- Project uses AR Foundation/ARCore 6.3.5, ARCore enabled on Android, IL2CPP + ARM64, OpenGLES3, minimum Android API 25, and AR camera background renderer features. ARCore depth support is optional because the lesson uses planes and anchors.
 - Build and Run to an **ARCore-supported Android phone** with Google Play Services for AR available. Allow camera permission on the phone.
 - Slowly scan a well-lit, textured table or floor. Aim the center ring at the surface and tap **Place graph** (or tap away from the interface).
 - Graph content is attached to a local AR anchor. Walk around it. **Move graph** rescans a surface while keeping the current history. **Reset lesson** resets history at the current placement.
@@ -49,4 +51,6 @@ Output: `Builds/Android/GitARLab.apk` (ignored by Git). A successful build is no
 - `Assets/Scripts/GitRepositoryModel.cs`: commit parents, branch pointers, merges, conflict lesson, reset.
 - `Assets/Scripts/ARGitVisualizer.cs`: AR placement and anchors, desktop preview, graph objects and labels.
 - `Assets/Scripts/GitARInterface.cs`: responsive interface, safe area and button states.
+- `Assets/Scripts/GitARInterface.Quiz.cs`: quiz overlay, answers, explanations and results.
+- `Assets/Scripts/GitLessonQuiz.cs`: five questions, scoring and retry state.
 - `Assets/Editor/GitARProjectTools.cs`: opening the right scene, checks and Android build entry point.

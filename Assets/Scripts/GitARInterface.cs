@@ -4,7 +4,7 @@ using UnityEngine.UI;
 using UnityEngine.Events;
 
 // Responsive overlay built once. Screen.safeArea keeps controls clear of notches.
-public sealed class GitARInterface : MonoBehaviour
+public sealed partial class GitARInterface : MonoBehaviour
 {
     ARGitVisualizer app;
     Canvas canvas;
@@ -53,6 +53,7 @@ public sealed class GitARInterface : MonoBehaviour
         move = Action(app.IsMobileAR ? "Move graph" : "Recenter", footer, Muted, app.Reposition);
         hint = Text("", safe, 19, Ink, Vector2.zero, new Vector2(850, 70)); hint.alignment = TextAlignmentOptions.Center;
         place = Action("Place graph", safe, Cyan, app.PlaceOnSurface);
+        BuildQuiz();
         Layout(); Refresh();
     }
     void Update()
@@ -98,6 +99,7 @@ public sealed class GitARInterface : MonoBehaviour
         var pr = (RectTransform)place.transform; pr.anchorMin = pr.anchorMax = new Vector2(0.5f, 0.5f); pr.pivot = new Vector2(0.5f, 0.5f);
         pr.anchoredPosition = new Vector2(0, -50); pr.sizeDelta = new Vector2(portrait ? 420 : 300, portrait ? 120 : 62);
         place.GetComponentInChildren<TextMeshProUGUI>().fontSize = portrait ? 36 : 19;
+        LayoutQuiz(portrait, panelWidth);
     }
     static void SetTextLayout(TextMeshProUGUI text, float font, float x, float y, float width, float height)
     {
@@ -117,6 +119,7 @@ public sealed class GitARInterface : MonoBehaviour
         conflict.interactable = app.IsPlaced && app.CanStartConflict;
         reset.interactable = app.IsPlaced;
         move.interactable = app.IsPlaced;
+        finishLesson.interactable = app.IsPlaced;
         switchBranch.GetComponentInChildren<TextMeshProUGUI>().text = repo.Feature == null ? "Create branch" : repo.OnFeature ? "Switch to main" : "Switch to feature";
         conflict.GetComponentInChildren<TextMeshProUGUI>().text = repo.Conflict ? "Resolve conflict" : "Conflict lesson";
         place.gameObject.SetActive(app.IsMobileAR && !app.IsPlaced); place.interactable = app.CanPlace;

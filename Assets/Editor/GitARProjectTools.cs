@@ -41,12 +41,14 @@ public static class GitARProjectTools
     public static void Validate()
     {
         TestModel();
+        TestQuiz();
         Check(EditorBuildSettings.scenes.Any(s => s.enabled && s.path == ScenePath), "GitARScene included in build");
         var settings = XRGeneralSettingsPerBuildTarget.XRGeneralSettingsForBuildTarget(BuildTargetGroup.Android);
         Check(settings && settings.Manager && settings.Manager.activeLoaders.Any(l => l.GetType().Name == "ARCoreLoader"), "Android ARCore provider enabled");
         Check(PlayerSettings.GetGraphicsAPIs(BuildTarget.Android).SequenceEqual(new[] { GraphicsDeviceType.OpenGLES3 }), "Android uses OpenGLES3");
         Check(PlayerSettings.Android.minSdkVersion >= AndroidSdkVersions.AndroidApiLevel25, "Android API >= 25");
         Check(PlayerSettings.Android.targetArchitectures == AndroidArchitecture.ARM64, "ARM64 enabled");
+        Check(UnityEditor.XR.ARCore.ARCoreSettings.GetOrCreateSettings().depth == UnityEditor.XR.ARCore.ARCoreSettings.Requirement.Optional, "Depth hardware is optional for this plane-based app");
         foreach (string path in new[] { "Assets/Settings/Mobile_Renderer.asset", "Assets/Settings/PC_Renderer.asset" })
         {
             var renderer = AssetDatabase.LoadAssetAtPath<UniversalRendererData>(path);
@@ -77,6 +79,24 @@ public static class GitARProjectTools
         Check(repo.Conflict && repo.Commits.Count == count && !repo.OnFeature, "Unresolved conflict blocks edits");
         repo.ToggleConflict(); Check(!repo.Conflict && repo.Head.Merge && repo.Commits.Count == count + 1, "Resolution creates merge commit");
         repo.Reset(); Check(repo.Commits.Count == 1 && repo.Feature == null && !repo.Conflict, "Reset clears lesson state");
+    }
+    static void TestQuiz()
+    {
+        var quiz = new GitLessonQuiz();
+        Check(GitLessonQuiz.Questions.Length == 5 && !quiz.Next() && !quiz.Answer(-1), "Quiz starts with five questions and guards invalid input");
+        for (int i = 0; i < GitLessonQuiz.Questions.Length; i++)
+        {
+            Check(quiz.Answer(quiz.Current.CorrectIndex), "Quiz accepts answer for question " + (i + 1));
+            int score = quiz.Score;
+            Check(!quiz.Answer(quiz.Current.CorrectIndex) && quiz.Score == score, "Quiz prevents duplicate scoring");
+            Check(quiz.Next(), "Quiz advances after an answer");
+        }
+        Check(quiz.Complete && quiz.Score == 5 && !quiz.Next(), "Quiz reports final score correctly");
+        quiz.Reset();
+        quiz.Answer((quiz.Current.CorrectIndex + 1) % 3);
+        Check(quiz.Score == 0 && quiz.Answered, "Incorrect answers receive no point");
+        quiz.Reset();
+        Check(!quiz.Complete && !quiz.Answered && quiz.Index == 0 && quiz.Score == 0, "Quiz retry clears previous answers and score");
     }
     static void Check(bool condition, string message)
     {
