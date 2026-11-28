@@ -20,6 +20,10 @@ Cyan is main, violet is feature/auth, gold is HEAD. Branch creation moves a poin
 
 When you finish exploring the whole lesson, tap **Finish lesson & quiz**. Answer five multiple-choice questions about commits, branches, HEAD, merges and conflicts. Each answer shows a short explanation; the result screen gives your score out of five. Use **Try again** to restart the quiz, or **Back to lesson** to return to the same graph. The quiz does not interrupt individual Git actions.
 
+Short English voice explanations play for the introduction, surface placement, commits, branching, switching, merging, conflicts, resolution and reset. The quiz reads its questions and explains the answers too. **Voice: on/off** mutes narration immediately and remembers your choice; **Replay voice** repeats the current explanation. Both controls are also available inside the quiz. A new action replaces the previous speech instead of queuing overlapping clips.
+
+Speech is bundled as audio clips and works offline in the editor and on Android. No microphone, speech service, API key or account is used. The original scripts are in `Tools/Narration/NarrationScripts.json`; the optional Windows PowerShell 5.1 generator uses an installed Windows speech voice to recreate the WAV files. Only generated audio is included in the app.
+
 The desktop preview uses a virtual plinth and an angled 3D camera. Hold the right mouse button and drag to rotate horizontally or vertically; scroll to zoom and use Recenter to restore the view. This preview does not validate real camera tracking.
 
 For a sharp editor preview, choose the fixed Full HD portrait resolution in the Game view and fit it to the window using the Scale slider. A low-resolution aspect-ratio preview enlarged above 1x can look blurry. The mobile renderer uses full render scale and 4x MSAA; its performance still needs checking on the target phone.
@@ -55,4 +59,6 @@ Output: `Builds/Android/GitARLab.apk` (ignored by Git). A successful build is no
 - `Assets/Scripts/GitARInterface.cs`: responsive interface, safe area and button states.
 - `Assets/Scripts/GitARInterface.Quiz.cs`: quiz overlay, answers, explanations and results.
 - `Assets/Scripts/GitLessonQuiz.cs`: five questions, scoring and retry state.
+- `Assets/Scripts/GitNarration.cs`: offline audio playback, interruption, mute and replay.
+- `Assets/Scripts/GitARInterface.Narration.cs`: narration controls in the lesson and quiz.
 - `Assets/Editor/GitARProjectTools.cs`: opening the right scene, checks and Android build entry point.

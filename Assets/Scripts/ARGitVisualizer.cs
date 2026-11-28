@@ -15,6 +15,7 @@ public class ARGitVisualizer : MonoBehaviour
     public Material mainBranchMat, featureBranchMat, headMat, conflictMat;
     public TextMeshProUGUI statusAndCodeText;
     public GitRepositoryModel Repository { get; private set; }
+    public GitNarration Narration { get; private set; }
     public bool IsPlaced => graphRoot != null;
     public bool IsMobileAR { get; private set; }
     public string PlacementStatus { get; private set; }
@@ -56,10 +57,12 @@ public class ARGitVisualizer : MonoBehaviour
     void Start()
     {
         viewCamera = Camera.main;
+        Narration = gameObject.AddComponent<GitNarration>();
         gameObject.AddComponent<GitARInterface>().Initialize(this);
         if (!viewCamera) { PlacementStatus = "Camera missing. Open Assets/Scenes/GitARScene."; return; }
         viewCamera.nearClipPlane = 0.01f;
         if (IsMobileAR) SetupMobileAR(); else SetupPreview();
+        Narration.Play(IsMobileAR ? "Scan" : "Intro");
     }
     void SetupMobileAR()
     {
@@ -183,6 +186,7 @@ public class ARGitVisualizer : MonoBehaviour
             var towardViewer = Vector3.ProjectOnPlane(viewCamera.transform.position - pose.position, Vector3.up);
             pose.rotation = towardViewer.sqrMagnitude > 0.001f ? Quaternion.LookRotation(-towardViewer) : Quaternion.identity;
             PlaceGraph(pose); graphRoot.transform.SetParent(anchor.transform, true); reticle.SetActive(false);
+            Narration.Play("Placed");
         }
         catch (Exception exception)
         {
@@ -194,19 +198,29 @@ public class ARGitVisualizer : MonoBehaviour
     {
         graphRoot = new GameObject("Git repository graph"); graphRoot.transform.SetPositionAndRotation(pose.position, pose.rotation); Redraw();
     }
-    public void GitCommit() { if (CanEdit()) { Repository.CommitChanges(); Redraw(); } }
-    public void GitBranchOrSwitch() { if (IsPlaced && !Repository.Conflict) { Repository.SwitchBranch(); Redraw(); } }
-    public void GitMerge() { if (CanEdit()) { Repository.MergeFeature(); Redraw(); } }
+    public void GitCommit() { if (CanEdit()) { Repository.CommitChanges(); Redraw(); Narration.Play("Commit"); } }
+    public void GitBranchOrSwitch()
+    {
+        if (!IsPlaced || Repository.Conflict) return;
+        bool creating = Repository.Feature == null;
+        Repository.SwitchBranch(); Redraw(); Narration.Play(creating ? "Branch" : "Switch");
+    }
+    public void GitMerge()
+    {
+        if (!CanEdit()) return;
+        int count = Repository.Commits.Count;
+        Repository.MergeFeature(); Redraw(); Narration.Play(Repository.Commits.Count > count ? "Merge" : "NothingToMerge");
+    }
     public void ToggleConflictDemo()
     {
         if (!IsPlaced || (!Repository.Conflict && Repository.Commits.Count > MaxCommits - 3)) return;
-        Repository.ToggleConflict(); Redraw();
+        Repository.ToggleConflict(); Redraw(); Narration.Play(Repository.Conflict ? "Conflict" : "Resolved");
     }
     bool CanEdit() => IsPlaced && !Repository.Conflict && Repository.Commits.Count < MaxCommits;
     public bool AtLimit => Repository.Commits.Count >= MaxCommits;
     public bool CanStartConflict => Repository.Conflict || Repository.Commits.Count <= MaxCommits - 3;
     public bool CanPlace => IsMobileAR && validSurface && !placing && !IsPlaced;
-    public void ResetRepository() { Repository.Reset(); if (IsPlaced) Redraw(); }
+    public void ResetRepository() { Repository.Reset(); if (IsPlaced) Redraw(); Narration.Play("Reset"); }
     public void Reposition()
     {
         if (!IsMobileAR) { orbit = 25f; previewElevation = 32f; previewZoom = 1f; return; }
@@ -214,6 +228,7 @@ public class ARGitVisualizer : MonoBehaviour
         if (graphRoot) { graphRoot.SetActive(false); Destroy(graphRoot); } graphRoot = null;
         if (anchor) anchors.TryRemoveAnchor(anchor); anchor = null;
         validSurface = false; labels.Clear(); PlacementStatus = "Scan another surface. Your commits are kept.";
+        Narration.Play("Scan");
     }
     void Redraw()
     {

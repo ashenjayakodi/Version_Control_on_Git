@@ -42,6 +42,7 @@ public static class GitARProjectTools
     {
         TestModel();
         TestQuiz();
+        TestNarrationClips();
         Check(EditorBuildSettings.scenes.Any(s => s.enabled && s.path == ScenePath), "GitARScene included in build");
         var settings = XRGeneralSettingsPerBuildTarget.XRGeneralSettingsForBuildTarget(BuildTargetGroup.Android);
         Check(settings && settings.Manager && settings.Manager.activeLoaders.Any(l => l.GetType().Name == "ARCoreLoader"), "Android ARCore provider enabled");
@@ -97,6 +98,40 @@ public static class GitARProjectTools
         Check(quiz.Score == 0 && quiz.Answered, "Incorrect answers receive no point");
         quiz.Reset();
         Check(!quiz.Complete && !quiz.Answered && quiz.Index == 0 && quiz.Score == 0, "Quiz retry clears previous answers and score");
+    }
+    static void TestNarrationClips()
+    {
+        foreach (string key in GitNarration.ClipKeys)
+        {
+            var clip = Resources.Load<AudioClip>("Narration/" + key);
+            Check(clip && clip.samples > 0 && clip.length > 0.5f && clip.length < 60f, "Narration clip imports correctly: " + key);
+        }
+    }
+    [MenuItem("Git AR/Check narration playback in Play mode")]
+    public static void TestNarrationPlayback()
+    {
+        if (!EditorApplication.isPlaying || EditorApplication.isPaused) throw new Exception("Start Play mode before checking narration playback.");
+        var narration = UnityEngine.Object.FindFirstObjectByType<GitNarration>();
+        Check(narration, "Narration component starts with the lesson");
+        bool wasMuted = narration.Muted;
+        try
+        {
+            if (narration.Muted) narration.ToggleMute();
+            narration.Play("Commit");
+            Check(narration.IsSpeaking, "Narration AudioSource plays the commit explanation");
+            narration.Play("Branch");
+            Check(narration.CurrentClipKey == "Branch" && narration.IsSpeaking, "A new explanation replaces the previous clip");
+            narration.ToggleMute();
+            Check(!narration.IsSpeaking && !narration.CanReplay, "Mute stops narration and disables replay");
+            narration.ToggleMute(); narration.Replay();
+            Check(narration.IsSpeaking, "Replay restarts the current explanation");
+            Debug.Log("GIT_AR_NARRATION_PLAYBACK_PASSED");
+        }
+        finally
+        {
+            narration.Stop();
+            if (narration.Muted != wasMuted) narration.ToggleMute();
+        }
     }
     static void Check(bool condition, string message)
     {

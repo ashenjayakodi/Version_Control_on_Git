@@ -54,6 +54,7 @@ public sealed partial class GitARInterface : MonoBehaviour
         hint = Text("", safe, 19, Ink, Vector2.zero, new Vector2(850, 70)); hint.alignment = TextAlignmentOptions.Center;
         place = Action("Place graph", safe, Cyan, app.PlaceOnSurface);
         BuildQuiz();
+        BuildNarrationControls();
         Layout(); Refresh();
     }
     void Update()
@@ -120,6 +121,7 @@ public sealed partial class GitARInterface : MonoBehaviour
         reset.interactable = app.IsPlaced;
         move.interactable = app.IsPlaced;
         finishLesson.interactable = app.IsPlaced;
+        RefreshNarrationControls();
         switchBranch.GetComponentInChildren<TextMeshProUGUI>().text = repo.Feature == null ? "Create branch" : repo.OnFeature ? "Switch to main" : "Switch to feature";
         conflict.GetComponentInChildren<TextMeshProUGUI>().text = repo.Conflict ? "Resolve conflict" : "Conflict lesson";
         place.gameObject.SetActive(app.IsMobileAR && !app.IsPlaced); place.interactable = app.CanPlace;

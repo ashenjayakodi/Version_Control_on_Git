@@ -34,7 +34,7 @@ public sealed partial class GitARInterface
             quizChoices[i].colors = colors;
         }
         quizNext = Action("Next question", quizCard, Cyan, NextQuiz);
-        quizBack = Action("Back to lesson", quizCard, Muted, () => quizShade.gameObject.SetActive(false));
+        quizBack = Action("Back to lesson", quizCard, Muted, () => { app.Narration.Stop(); quizShade.gameObject.SetActive(false); });
         quizShade.gameObject.SetActive(false);
     }
     void LayoutQuiz(bool portrait, float panelWidth)
@@ -61,6 +61,7 @@ public sealed partial class GitARInterface
         float buttonWidth = (panelWidth - 80) * 0.5f;
         PositionQuizButton(quizNext, 32, portrait ? 1090 : 650, buttonWidth, portrait ? 110 : 70, portrait ? 34 : 22);
         PositionQuizButton(quizBack, 48 + buttonWidth, portrait ? 1090 : 650, buttonWidth, portrait ? 110 : 70, portrait ? 32 : 22);
+        LayoutNarrationControls(portrait, panelWidth);
     }
     static void PositionQuizButton(Button button, float x, float y, float width, float height, float font)
     {
@@ -72,13 +73,18 @@ public sealed partial class GitARInterface
     void OpenQuiz()
     {
         if (!app.IsPlaced) return;
-        quiz.Reset(); quizShade.gameObject.SetActive(true); RenderQuiz();
+        quiz.Reset(); quizShade.gameObject.SetActive(true); RenderQuiz(); app.Narration.Play("Question1");
     }
-    void AnswerQuiz(int choice) { if (quiz.Answer(choice)) RenderQuiz(); }
+    void AnswerQuiz(int choice)
+    {
+        if (!quiz.Answer(choice)) return;
+        RenderQuiz(); app.Narration.Play("Answer" + (quiz.Index + 1));
+    }
     void NextQuiz()
     {
         if (quiz.Complete) quiz.Reset(); else if (!quiz.Next()) return;
         RenderQuiz();
+        app.Narration.Play(quiz.Complete ? "QuizComplete" : "Question" + (quiz.Index + 1));
     }
     void RenderQuiz()
     {
