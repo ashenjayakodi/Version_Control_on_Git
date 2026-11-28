@@ -1,565 +1,262 @@
+using System;
 using System.Collections.Generic;
-using UnityEngine;
-using UnityEngine.UI;
-using UnityEngine.XR.ARFoundation;
 using TMPro;
+using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.InputSystem;
+using UnityEngine.XR.ARFoundation;
+using UnityEngine.XR.ARSubsystems;
+using Unity.XR.CoreUtils;
 
 public class ARGitVisualizer : MonoBehaviour
 {
-    [Header("3D Git Prefabs (Auto-Generated if Empty)")]
-    public GameObject commitNodePrefab;
-    public GameObject headPointerPrefab;
-    public GameObject conflictMarkerPrefab;
-
-    [Header("Branch Materials (Auto-Generated if Empty)")]
-    public Material mainBranchMat;
-    public Material featureBranchMat;
-    public Material headMat;
-    public Material conflictMat;
-
-    [Header("UI Reference (Auto-Detected if Empty)")]
+    // Preserve references stored in the original scene.
+    public GameObject commitNodePrefab, headPointerPrefab, conflictMarkerPrefab;
+    public Material mainBranchMat, featureBranchMat, headMat, conflictMat;
     public TextMeshProUGUI statusAndCodeText;
-
-    private bool repoPlaced = false;
-    private Vector3 tableTopSurface = new Vector3(0f, 0.50f, 0f);
-    private Quaternion repoRotation = Quaternion.identity;
-
-    private string activeBranch = "main";
-    private int commitCounter = 1;
-    private bool hasConflict = false;
-
-    private List<GameObject> spawnedObjects = new List<GameObject>();
-    private List<GameObject> mainCommits = new List<GameObject>();
-    private List<GameObject> featureCommits = new List<GameObject>();
-
-    private GameObject headInstance;
-    private GameObject activeConflictObject;
-    private Transform currentHeadTarget;
-
-    private float commitSpacingX = 0.12f;
-    private float branchOffsetZ = 0.14f;
-
-    private Camera activeCam;
-    private float yaw = 0f;
-    private float pitch = 26f;
+    public GitRepositoryModel Repository { get; private set; }
+    public bool IsPlaced => graphRoot != null;
+    public bool IsMobileAR { get; private set; }
+    public string PlacementStatus { get; private set; }
+    const int MaxCommits = 24;
+    readonly List<Material> ownedMaterials = new List<Material>();
+    readonly List<ARRaycastHit> hits = new List<ARRaycastHit>();
+    readonly List<Transform> labels = new List<Transform>();
+    readonly Dictionary<GitRepositoryModel.Commit, Vector3> positions = new Dictionary<GitRepositoryModel.Commit, Vector3>();
+    Camera viewCamera;
+    ARRaycastManager raycasts;
+    ARPlaneManager planes;
+    ARAnchorManager anchors;
+    ARAnchor anchor;
+    GameObject graphRoot, graphVisuals, reticle, previewStage;
+    Transform head;
+    Pose placementPose;
+    bool validSurface, placing;
+    int placementGeneration;
+    Material railMat, stageMat;
+    float orbit;
 
     void Awake()
     {
-        AutoCreateMaterialsIfNeeded();
+#if UNITY_ANDROID && !UNITY_EDITOR
+        IsMobileAR = true;
+#else
+        IsMobileAR = false;
+#endif
+        Repository = new GitRepositoryModel();
+        mainBranchMat = MakeMaterial(new Color(0.15f, 0.88f, 0.94f));
+        featureBranchMat = MakeMaterial(new Color(0.67f, 0.47f, 1f));
+        headMat = MakeMaterial(new Color(1f, 0.79f, 0.25f));
+        conflictMat = MakeMaterial(new Color(1f, 0.35f, 0.39f));
+        railMat = MakeMaterial(new Color(0.17f, 0.28f, 0.38f));
+        stageMat = MakeMaterial(new Color(0.035f, 0.065f, 0.10f));
     }
-
     void Start()
     {
-        FixCameraForGameView();
-        CreateSimulatedTableIfNeeded();
-        AutoSetupAndLayoutUI();
-        InitializeRepository(tableTopSurface, Quaternion.identity);
+        viewCamera = Camera.main;
+        gameObject.AddComponent<GitARInterface>().Initialize(this);
+        if (!viewCamera) { PlacementStatus = "Camera missing. Open Assets/Scenes/GitARScene."; return; }
+        viewCamera.nearClipPlane = 0.01f;
+        if (IsMobileAR) SetupMobileAR(); else SetupPreview();
     }
-
-    // Disables the yellow AR Camera Background override in Editor and frames the 3D table
-    void FixCameraForGameView()
+    void SetupMobileAR()
     {
-        activeCam = Camera.main ?? Object.FindFirstObjectByType<Camera>();
-        if (activeCam == null) return;
-
-        // 1. Disable ARCameraBackground in the Unity Editor so it doesn't turn the screen yellow!
-        ARCameraBackground arBg = activeCam.GetComponent<ARCameraBackground>();
-        if (arBg != null) arBg.enabled = false;
-
-        ARCameraManager arCamMgr = activeCam.GetComponent<ARCameraManager>();
-        if (arCamMgr != null) arCamMgr.enabled = false;
-
-        // 2. Disable TrackedPoseDriver so XR Simulation doesn't lock the camera at (0,0,0)
-        foreach (MonoBehaviour mb in activeCam.GetComponents<MonoBehaviour>())
+        raycasts = GetComponent<ARRaycastManager>(); planes = GetComponent<ARPlaneManager>();
+        anchors = GetComponent<ARAnchorManager>() ?? gameObject.AddComponent<ARAnchorManager>();
+        if (!raycasts || !planes) { PlacementStatus = "AR setup missing. Open GitARScene."; return; }
+        planes.requestedDetectionMode = PlaneDetectionMode.Horizontal;
+        var origin = GetComponent<XROrigin>(); if (origin) origin.CameraYOffset = 0f;
+        // On phones the AR camera background, manager and pose driver remain enabled.
+        reticle = new GameObject("Surface placement ring");
+        var ring = reticle.AddComponent<LineRenderer>();
+        ring.sharedMaterial = mainBranchMat; ring.useWorldSpace = false; ring.loop = true;
+        ring.widthMultiplier = 0.003f; ring.positionCount = 64;
+        for (int i = 0; i < 64; i++)
         {
-            if (mb != null && mb.GetType().Name.Contains("PoseDriver"))
-            {
-                mb.enabled = false;
-            }
+            float a = i * Mathf.PI * 2f / 64;
+            ring.SetPosition(i, new Vector3(Mathf.Cos(a) * 0.055f, 0.004f, Mathf.Sin(a) * 0.055f));
         }
-
-        // 3. Set a clean dark slate background in the Game View
-        activeCam.clearFlags = CameraClearFlags.SolidColor;
-        activeCam.backgroundColor = new Color(0.08f, 0.10f, 0.15f, 1f);
-        activeCam.nearClipPlane = 0.01f;
-
-        // 4. Reset parent offsets and place camera looking directly at the table
-        if (activeCam.transform.parent != null)
-        {
-            activeCam.transform.parent.localPosition = Vector3.zero;
-            activeCam.transform.parent.localRotation = Quaternion.identity;
-            if (activeCam.transform.parent.parent != null)
-            {
-                activeCam.transform.parent.parent.position = Vector3.zero;
-                activeCam.transform.parent.parent.rotation = Quaternion.identity;
-            }
-        }
-
-        activeCam.transform.position = new Vector3(0f, 1.05f, -1.05f);
-        activeCam.transform.rotation = Quaternion.Euler(pitch, yaw, 0f);
+        reticle.SetActive(false);
+        PlacementStatus = "Move your phone slowly to scan a well-lit table or floor.";
     }
-
-    void LateUpdate()
+    void SetupPreview()
     {
-        if (activeCam == null)
-        {
-            FixCameraForGameView();
-            return;
-        }
-
-        // Hold Right Mouse Button in Game View to look around
-        if (Input.GetMouseButton(1))
-        {
-            yaw += Input.GetAxis("Mouse X") * 3f;
-            pitch -= Input.GetAxis("Mouse Y") * 3f;
-            pitch = Mathf.Clamp(pitch, 5f, 80f);
-        }
-
-        // Use WASD in Game View to move camera
-        float moveSpeed = 0.8f * Time.deltaTime;
-        Vector3 pos = activeCam.transform.position;
-        if (Input.GetKey(KeyCode.W)) pos += activeCam.transform.forward * moveSpeed;
-        if (Input.GetKey(KeyCode.S)) pos -= activeCam.transform.forward * moveSpeed;
-        if (Input.GetKey(KeyCode.A)) pos -= activeCam.transform.right * moveSpeed;
-        if (Input.GetKey(KeyCode.D)) pos += activeCam.transform.right * moveSpeed;
-
-        activeCam.transform.position = pos;
-        activeCam.transform.rotation = Quaternion.Euler(pitch, yaw, 0f);
+        foreach (var session in FindObjectsByType<ARSession>(FindObjectsSortMode.None)) session.enabled = false;
+        foreach (var behaviour in viewCamera.GetComponents<MonoBehaviour>())
+            if (behaviour is ARCameraBackground || behaviour is ARCameraManager || behaviour.GetType().Name.Contains("PoseDriver")) behaviour.enabled = false;
+        var pm = GetComponent<ARPlaneManager>(); if (pm) pm.enabled = false;
+        var rm = GetComponent<ARRaycastManager>(); if (rm) rm.enabled = false;
+        viewCamera.transform.SetParent(null, true);
+        viewCamera.clearFlags = CameraClearFlags.SolidColor;
+        viewCamera.backgroundColor = new Color(0.025f, 0.045f, 0.075f);
+        viewCamera.fieldOfView = 44;
+        previewStage = Primitive("Preview plinth", PrimitiveType.Cylinder, null, stageMat);
+        previewStage.transform.position = new Vector3(0, -0.045f, 0);
+        previewStage.transform.localScale = new Vector3(1.3f, 0.04f, 0.85f);
+        PlaceGraph(new Pose(Vector3.zero, Quaternion.identity));
+        PlacementStatus = "DESKTOP PREVIEW / Hold right mouse to orbit";
     }
-
-    void AutoSetupAndLayoutUI()
-    {
-        Canvas canvas = Object.FindFirstObjectByType<Canvas>();
-        if (canvas != null)
-        {
-            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-            CanvasScaler scaler = canvas.GetComponent<CanvasScaler>();
-            if (scaler != null)
-            {
-                scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-                scaler.referenceResolution = new Vector2(1920, 1080);
-            }
-        }
-
-        if (statusAndCodeText == null)
-        {
-            GameObject txtObj = GameObject.Find("StatusAndCodeText") ?? GameObject.Find("StatusAndCode");
-            if (txtObj != null) statusAndCodeText = txtObj.GetComponent<TextMeshProUGUI>();
-        }
-
-        if (statusAndCodeText != null)
-        {
-            RectTransform rt = statusAndCodeText.GetComponent<RectTransform>();
-            rt.anchorMin = new Vector2(0f, 1f);
-            rt.anchorMax = new Vector2(0f, 1f);
-            rt.pivot = new Vector2(0f, 1f);
-            rt.anchoredPosition = new Vector2(40f, -30f);
-            rt.sizeDelta = new Vector2(980f, 220f);
-            statusAndCodeText.fontSize = 24f;
-            statusAndCodeText.color = Color.white;
-            statusAndCodeText.raycastTarget = false;
-        }
-
-        string[] btnNames = { "Btn_Commit", "Btn_Branch", "Btn_Merge", "Btn_Conflict", "Btn_Reset" };
-        string[] btnLabels = { "git commit", "git branch", "git merge", "Conflict Demo", "Reset AR" };
-        UnityEngine.Events.UnityAction[] actions = { GitCommit, GitBranchOrSwitch, GitMerge, ToggleConflictDemo, ResetRepository };
-
-        float startX = -520f;
-        float spacingX = 260f;
-
-        for (int i = 0; i < btnNames.Length; i++)
-        {
-            GameObject btnObj = GameObject.Find(btnNames[i]);
-            if (btnObj != null)
-            {
-                RectTransform brt = btnObj.GetComponent<RectTransform>();
-                if (brt != null)
-                {
-                    brt.anchorMin = new Vector2(0.5f, 0f);
-                    brt.anchorMax = new Vector2(0.5f, 0f);
-                    brt.pivot = new Vector2(0.5f, 0f);
-                    brt.anchoredPosition = new Vector2(startX + (i * spacingX), 35f);
-                    brt.sizeDelta = new Vector2(230f, 65f);
-                }
-
-                TextMeshProUGUI tmp = btnObj.GetComponentInChildren<TextMeshProUGUI>();
-                if (tmp != null)
-                {
-                    tmp.text = btnLabels[i];
-                    tmp.fontSize = 22f;
-                }
-
-                Button btn = btnObj.GetComponent<Button>();
-                if (btn != null)
-                {
-                    btn.onClick.RemoveAllListeners();
-                    btn.onClick.AddListener(actions[i]);
-                }
-            }
-        }
-    }
-
-    void CreateSimulatedTableIfNeeded()
-    {
-        if (GameObject.Find("Tabletop") == null)
-        {
-            GameObject tableRoot = new GameObject("Simulated Bounding Box Table");
-
-            GameObject tabletop = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            tabletop.name = "Tabletop";
-            tabletop.transform.SetParent(tableRoot.transform);
-            tabletop.transform.position = new Vector3(0f, 0.4632f, 0f);
-            tabletop.transform.localScale = new Vector3(1.25f, 0.0735f, 0.85f);
-            tabletop.GetComponent<Renderer>().material = CreateColoredMaterial(new Color(0.18f, 0.20f, 0.24f));
-
-            Material legMat = CreateColoredMaterial(new Color(0.12f, 0.13f, 0.16f));
-            Vector3[] legOffsets = new Vector3[]
-            {
-                new Vector3(-0.55f, 0.23f, -0.36f),
-                new Vector3( 0.55f, 0.23f, -0.36f),
-                new Vector3(-0.55f, 0.23f,  0.36f),
-                new Vector3( 0.55f, 0.23f,  0.36f)
-            };
-
-            for (int i = 0; i < legOffsets.Length; i++)
-            {
-                GameObject leg = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                leg.name = $"Leg ({i + 1})";
-                leg.transform.SetParent(tableRoot.transform);
-                leg.transform.position = legOffsets[i];
-                leg.transform.localScale = new Vector3(0.05f, 0.46f, 0.05f);
-                leg.GetComponent<Renderer>().material = legMat;
-            }
-        }
-    }
-
-    void AutoCreateMaterialsIfNeeded()
-    {
-        if (mainBranchMat == null) mainBranchMat = CreateColoredMaterial(new Color(0f, 0.90f, 1f));
-        if (featureBranchMat == null) featureBranchMat = CreateColoredMaterial(new Color(0.66f, 0.33f, 0.97f));
-        if (headMat == null) headMat = CreateColoredMaterial(new Color(0.98f, 0.80f, 0.08f));
-        if (conflictMat == null) conflictMat = CreateColoredMaterial(new Color(0.94f, 0.27f, 0.27f));
-    }
-
-    Material CreateColoredMaterial(Color color)
-    {
-        Shader shader = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
-        Material mat = new Material(shader);
-        mat.color = color;
-        if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", color);
-        return mat;
-    }
-
     void Update()
     {
-        if (headInstance != null && currentHeadTarget != null)
+        if (IsMobileAR) UpdatePlacement();
+        else if (viewCamera)
         {
-            float bobOffset = Mathf.Sin(Time.time * 4f) * 0.015f;
-            headInstance.transform.position = currentHeadTarget.position + new Vector3(0, 0.11f + bobOffset, 0);
-            headInstance.transform.Rotate(Vector3.up, 90f * Time.deltaTime, Space.World);
+            if (Mouse.current != null && Mouse.current.rightButton.isPressed) orbit += Mouse.current.delta.ReadValue().x * 0.15f;
+            float distance = Mathf.Max(1.5f, 1.25f / Mathf.Max(0.35f, viewCamera.aspect));
+            viewCamera.transform.position = Quaternion.Euler(0, orbit, 0) * new Vector3(0, distance * 0.68f, -distance);
+            viewCamera.transform.LookAt(new Vector3(0, 0.02f, 0));
         }
-
-        if (activeConflictObject != null)
+        if (head)
         {
-            activeConflictObject.transform.Rotate(Vector3.up, 120f * Time.deltaTime, Space.World);
-        }
-    }
-
-    void InitializeRepository(Vector3 position, Quaternion rotation)
-    {
-        repoPlaced = true;
-        Vector3 startPos = new Vector3(-0.36f, position.y + 0.05f, position.z - 0.06f);
-        repoRotation = rotation;
-
-        GameObject c1 = SpawnCommitNode(startPos, mainBranchMat, "C1");
-        mainCommits.Add(c1);
-
-        headInstance = SpawnHeadPointer(c1.transform.position + Vector3.up * 0.11f);
-        spawnedObjects.Add(headInstance);
-        currentHeadTarget = c1.transform;
-
-        UpdateHUD(
-            "Repo Ready in Game View! | Active Branch: main",
-            "$ git init\n$ git commit -m \"C1\"\n> HEAD -> main (Click buttons at bottom of Game View)"
-        );
-    }
-
-    public void GitCommit()
-    {
-        if (!repoPlaced || hasConflict) return;
-
-        commitCounter++;
-        string commitName = "C" + commitCounter;
-
-        if (activeBranch == "main")
-        {
-            GameObject prevCommit = mainCommits[mainCommits.Count - 1];
-            Vector3 nextPos = prevCommit.transform.position + new Vector3(commitSpacingX, 0, 0);
-
-            GameObject newCommit = SpawnCommitNode(nextPos, mainBranchMat, commitName);
-            CreateBranchRail(prevCommit.transform.position, nextPos, mainBranchMat);
-
-            mainCommits.Add(newCommit);
-            currentHeadTarget = newCommit.transform;
-
-            UpdateHUD(
-                $"Committed {commitName} on 'main'",
-                $"$ git commit -m \"{commitName}\"\n> [main] HEAD moved to {commitName}"
-            );
-        }
-        else
-        {
-            GameObject prevCommit = featureCommits.Count > 0
-                ? featureCommits[featureCommits.Count - 1]
-                : mainCommits[mainCommits.Count - 1];
-
-            Vector3 nextPos = prevCommit.transform.position + new Vector3(commitSpacingX, 0, 0);
-
-            GameObject newCommit = SpawnCommitNode(nextPos, featureBranchMat, commitName);
-            CreateBranchRail(prevCommit.transform.position, nextPos, featureBranchMat);
-
-            featureCommits.Add(newCommit);
-            currentHeadTarget = newCommit.transform;
-
-            UpdateHUD(
-                $"Committed {commitName} on 'feature/auth'",
-                $"$ git commit -m \"{commitName}\"\n> [feature/auth] HEAD moved to {commitName}"
-            );
+            var p = head.localPosition; p.y = 0.18f + Mathf.Sin(Time.time * 2.5f) * 0.008f; head.localPosition = p;
+            head.localRotation = Quaternion.Euler(45, Time.time * 35, 45);
         }
     }
-
-    public void GitBranchOrSwitch()
+    void LateUpdate()
     {
-        if (!repoPlaced || hasConflict) return;
-
-        if (activeBranch == "main")
+        if (!viewCamera) return;
+        foreach (var label in labels) if (label) label.rotation = viewCamera.transform.rotation;
+    }
+    void UpdatePlacement()
+    {
+        if (!raycasts || !planes || !viewCamera || placing) return;
+        bool tracking = ARSession.state == ARSessionState.SessionTracking;
+        if (IsPlaced)
         {
-            activeBranch = "feature/auth";
-
-            if (featureCommits.Count == 0)
+            PlacementStatus = tracking ? "AR LIVE / Walk around your Git graph" : "Tracking paused. Move slowly toward the surface."; return;
+        }
+        if (!tracking)
+        {
+            validSurface = false; if (reticle) reticle.SetActive(false);
+            PlacementStatus = ARSession.state == ARSessionState.Unsupported
+                ? "AR unavailable. Use an ARCore-supported Android phone."
+                : "Waiting for tracking. Allow camera access and scan a well-lit surface."; return;
+        }
+        validSurface = raycasts.Raycast(new Vector2(Screen.width * 0.5f, Screen.height * 0.5f), hits, TrackableType.PlaneWithinPolygon);
+        if (validSurface)
+        {
+            placementPose = hits[0].pose;
+            reticle.transform.SetPositionAndRotation(placementPose.position, placementPose.rotation);
+        }
+        reticle.SetActive(validSurface);
+        PlacementStatus = validSurface ? "Surface found. Tap the ring or Place graph." : "Aim at a table or floor. Move slowly until the ring appears.";
+        var touch = Touchscreen.current;
+        if (validSurface && touch != null && touch.primaryTouch.press.wasPressedThisFrame)
+        {
+            var results = new List<RaycastResult>();
+            if (EventSystem.current) EventSystem.current.RaycastAll(new PointerEventData(EventSystem.current) { position = touch.primaryTouch.position.ReadValue() }, results);
+            if (results.Count == 0) PlaceOnSurface();
+        }
+    }
+    public async void PlaceOnSurface()
+    {
+        if (!IsMobileAR || !validSurface || placing || IsPlaced || ARSession.state != ARSessionState.SessionTracking) return;
+        placing = true; int generation = ++placementGeneration; PlacementStatus = "Anchoring your graph...";
+        Pose pose = placementPose;
+        try
+        {
+            var result = await anchors.TryAddAnchorAsync(pose);
+            if (!this || generation != placementGeneration)
             {
-                commitCounter++;
-                string commitName = "C" + commitCounter;
-                GameObject branchPoint = mainCommits[mainCommits.Count - 1];
-                Vector3 branchPos = branchPoint.transform.position + new Vector3(commitSpacingX, 0, branchOffsetZ);
-
-                GameObject newCommit = SpawnCommitNode(branchPos, featureBranchMat, commitName);
-                CreateBranchRail(branchPoint.transform.position, branchPos, featureBranchMat);
-                featureCommits.Add(newCommit);
-                currentHeadTarget = newCommit.transform;
-
-                UpdateHUD(
-                    $"Branch created & switched to 'feature/auth' ({commitName})",
-                    "$ git checkout -b feature/auth\n> Branch split from main. HEAD -> feature/auth"
-                );
+                if (result.status.IsSuccess() && anchors) anchors.TryRemoveAnchor(result.value); return;
             }
-            else
-            {
-                currentHeadTarget = featureCommits[featureCommits.Count - 1].transform;
-                UpdateHUD(
-                    "Switched to branch 'feature/auth'",
-                    "$ git checkout feature/auth\n> HEAD -> feature/auth"
-                );
-            }
+            if (!result.status.IsSuccess()) { PlacementStatus = "Could not anchor here. Scan another surface and retry."; validSurface = false; return; }
+            anchor = result.value;
+            var towardViewer = Vector3.ProjectOnPlane(viewCamera.transform.position - pose.position, Vector3.up);
+            pose.rotation = towardViewer.sqrMagnitude > 0.001f ? Quaternion.LookRotation(-towardViewer) : Quaternion.identity;
+            PlaceGraph(pose); graphRoot.transform.SetParent(anchor.transform, true); reticle.SetActive(false);
         }
-        else
+        catch (Exception exception)
         {
-            activeBranch = "main";
-            currentHeadTarget = mainCommits[mainCommits.Count - 1].transform;
-
-            UpdateHUD(
-                "Switched back to branch 'main'",
-                "$ git checkout main\n> HEAD -> main"
-            );
+            Debug.LogWarning("AR placement failed: " + exception.Message); PlacementStatus = "Placement failed. Scan the surface and retry.";
         }
+        finally { placing = false; }
     }
-
-    public void GitMerge()
+    void PlaceGraph(Pose pose)
     {
-        if (!repoPlaced || hasConflict) return;
-
-        if (featureCommits.Count == 0)
-        {
-            UpdateHUD("Nothing to merge! Click 'git branch' first.", "$ git merge feature/auth\n> Already up to date.");
-            return;
-        }
-
-        activeBranch = "main";
-        commitCounter++;
-        string mergeCommitName = "M" + commitCounter;
-
-        GameObject lastMain = mainCommits[mainCommits.Count - 1];
-        GameObject lastFeature = featureCommits[featureCommits.Count - 1];
-
-        float furthestX = Mathf.Max(lastMain.transform.position.x, lastFeature.transform.position.x);
-        Vector3 mergePos = new Vector3(furthestX + commitSpacingX, lastMain.transform.position.y, lastMain.transform.position.z);
-
-        GameObject mergeNode = SpawnCommitNode(mergePos, mainBranchMat, mergeCommitName);
-
-        CreateBranchRail(lastMain.transform.position, mergePos, mainBranchMat);
-        CreateBranchRail(lastFeature.transform.position, mergePos, featureBranchMat);
-
-        mainCommits.Add(mergeNode);
-        currentHeadTarget = mergeNode.transform;
-
-        UpdateHUD(
-            $"3-Way Merge Complete ({mergeCommitName})!",
-            "$ git merge feature/auth\n> Merge made by 'ort' strategy. Both branch rails linked into main!"
-        );
+        graphRoot = new GameObject("Git repository graph"); graphRoot.transform.SetPositionAndRotation(pose.position, pose.rotation); Redraw();
     }
-
+    public void GitCommit() { if (CanEdit()) { Repository.CommitChanges(); Redraw(); } }
+    public void GitBranchOrSwitch() { if (IsPlaced && !Repository.Conflict) { Repository.SwitchBranch(); Redraw(); } }
+    public void GitMerge() { if (CanEdit()) { Repository.MergeFeature(); Redraw(); } }
     public void ToggleConflictDemo()
     {
-        if (!repoPlaced) return;
-
-        if (!hasConflict)
-        {
-            hasConflict = true;
-            Vector3 conflictPos = currentHeadTarget.position + new Vector3(commitSpacingX * 0.5f, 0.02f, branchOffsetZ * 0.3f);
-            activeConflictObject = SpawnConflictMarker(conflictPos);
-            spawnedObjects.Add(activeConflictObject);
-
-            UpdateHUD(
-                "MERGE CONFLICT ACTIVE! Click 'Conflict Demo' again to resolve.",
-                "$ git merge feature/auth\n<<<<<<< HEAD (main)\n  int timeout = 30;\n=======\n  int timeout = 60;\n>>>>>>> feature/auth"
-            );
-        }
-        else
-        {
-            hasConflict = false;
-            if (activeConflictObject != null)
-            {
-                spawnedObjects.Remove(activeConflictObject);
-                Destroy(activeConflictObject);
-            }
-
-            UpdateHUD(
-                "Conflict Resolved! You can now run 'git merge' or 'git commit'.",
-                "$ git add .\n$ git commit -m \"Resolve conflict\"\n> Conflict marker cleared."
-            );
-        }
+        if (!IsPlaced || (!Repository.Conflict && Repository.Commits.Count > MaxCommits - 3)) return;
+        Repository.ToggleConflict(); Redraw();
     }
-
-    public void ResetRepository()
+    bool CanEdit() => IsPlaced && !Repository.Conflict && Repository.Commits.Count < MaxCommits;
+    public bool AtLimit => Repository.Commits.Count >= MaxCommits;
+    public bool CanStartConflict => Repository.Conflict || Repository.Commits.Count <= MaxCommits - 3;
+    public bool CanPlace => IsMobileAR && validSurface && !placing && !IsPlaced;
+    public void ResetRepository() { Repository.Reset(); if (IsPlaced) Redraw(); }
+    public void Reposition()
     {
-        foreach (GameObject obj in spawnedObjects)
-        {
-            if (obj != null) Destroy(obj);
-        }
-        spawnedObjects.Clear();
-        mainCommits.Clear();
-        featureCommits.Clear();
-
-        hasConflict = false;
-        activeBranch = "main";
-        commitCounter = 1;
-
-        InitializeRepository(tableTopSurface, Quaternion.identity);
+        if (!IsMobileAR) { orbit = 0; return; }
+        placementGeneration++;
+        if (graphRoot) { graphRoot.SetActive(false); Destroy(graphRoot); } graphRoot = null;
+        if (anchor) anchors.TryRemoveAnchor(anchor); anchor = null;
+        validSurface = false; labels.Clear(); PlacementStatus = "Scan another surface. Your commits are kept.";
     }
-
-    GameObject SpawnCommitNode(Vector3 pos, Material mat, string label)
+    void Redraw()
     {
-        GameObject node;
-        if (commitNodePrefab != null)
+        if (graphVisuals) { graphVisuals.SetActive(false); Destroy(graphVisuals); }
+        labels.Clear(); positions.Clear(); graphVisuals = new GameObject("Commit history");
+        graphVisuals.transform.SetParent(graphRoot.transform, false);
+        float width = Mathf.Max(0.65f, (Repository.Commits.Count - 1) * 0.13f);
+        graphVisuals.transform.localScale = Vector3.one * Mathf.Min(1f, 1.05f / width);
+        foreach (var c in Repository.Commits)
         {
-            node = Instantiate(commitNodePrefab, pos, repoRotation);
+            var pos = new Vector3((c.Id - 1) * 0.13f - (Repository.Commits.Count - 1) * 0.065f, 0.065f, c.Feature ? 0.16f : -0.10f);
+            positions[c] = pos; var mat = c.Feature ? featureBranchMat : mainBranchMat;
+            Shape(c.Label, commitNodePrefab, PrimitiveType.Sphere, pos, Vector3.one * 0.065f, mat);
+            Label(c.Label, pos + Vector3.up * 0.075f, Color.white, 0.024f);
+            foreach (var parent in c.Parents) Rail(positions[parent], pos, parent.Feature ? featureBranchMat : mat);
         }
-        else
-        {
-            node = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-            node.transform.position = pos;
-            node.transform.rotation = repoRotation;
-            node.transform.localScale = new Vector3(0.075f, 0.075f, 0.075f);
-            Destroy(node.GetComponent<Collider>());
-        }
-
-        if (mat != null && node.GetComponent<Renderer>() != null)
-            node.GetComponent<Renderer>().material = mat;
-
-        GameObject textObj = new GameObject("Label_" + label);
-        textObj.transform.SetParent(node.transform);
-        textObj.transform.localPosition = new Vector3(0f, 0.85f, 0f);
-        textObj.transform.localScale = new Vector3(0.15f, 0.15f, 0.15f);
-        TextMeshPro tmp = textObj.AddComponent<TextMeshPro>();
-        tmp.text = label;
-        tmp.fontSize = 18;
-        tmp.alignment = TextAlignmentOptions.Center;
-        tmp.color = Color.white;
-
-        node.name = label;
-        spawnedObjects.Add(node);
-        return node;
+        var headPos = positions[Repository.Head];
+        head = Shape("HEAD", headPointerPrefab, PrimitiveType.Cube, headPos + Vector3.up * 0.12f, Vector3.one * 0.027f, headMat).transform;
+        Label("HEAD", headPos + Vector3.up * 0.23f, new Color(1, 0.82f, 0.35f), 0.022f);
+        Label("main", positions[Repository.Main] + new Vector3(0, 0, -0.08f), mainBranchMat.color, 0.025f);
+        if (Repository.Feature != null) Label("feature/auth", positions[Repository.Feature] + new Vector3(0, 0, 0.09f), featureBranchMat.color, 0.025f);
+        if (Repository.Conflict) Shape("Conflict", conflictMarkerPrefab, PrimitiveType.Cube, headPos + new Vector3(0.06f, 0.12f, 0.10f), Vector3.one * 0.045f, conflictMat);
+        Rail(new Vector3(-width * 0.5f - 0.08f, 0.005f, -0.1f), new Vector3(width * 0.5f + 0.08f, 0.005f, -0.1f), railMat);
     }
-
-    GameObject SpawnHeadPointer(Vector3 pos)
+    GameObject Shape(string name, GameObject prefab, PrimitiveType fallback, Vector3 pos, Vector3 size, Material mat)
     {
-        GameObject pointer;
-        if (headPointerPrefab != null)
-        {
-            pointer = Instantiate(headPointerPrefab, pos, Quaternion.Euler(45f, 0f, 45f));
-        }
-        else
-        {
-            pointer = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            pointer.transform.position = pos;
-            pointer.transform.rotation = Quaternion.Euler(45f, 0f, 45f);
-            pointer.transform.localScale = new Vector3(0.05f, 0.05f, 0.05f);
-            Destroy(pointer.GetComponent<Collider>());
-        }
-
-        if (headMat != null && pointer.GetComponent<Renderer>() != null)
-            pointer.GetComponent<Renderer>().material = headMat;
-
-        pointer.name = "HEAD_Pointer";
-        return pointer;
+        var obj = prefab ? Instantiate(prefab, graphVisuals.transform) : GameObject.CreatePrimitive(fallback);
+        obj.name = name; obj.transform.SetParent(graphVisuals.transform, false);
+        obj.transform.localPosition = pos; obj.transform.localScale = size;
+        foreach (var collider in obj.GetComponentsInChildren<Collider>()) Destroy(collider);
+        foreach (var renderer in obj.GetComponentsInChildren<Renderer>()) renderer.sharedMaterial = mat;
+        return obj;
     }
-
-    GameObject SpawnConflictMarker(Vector3 pos)
+    GameObject Primitive(string name, PrimitiveType type, Transform parent, Material mat)
     {
-        GameObject marker;
-        if (conflictMarkerPrefab != null)
-        {
-            marker = Instantiate(conflictMarkerPrefab, pos, Quaternion.Euler(35f, 45f, 35f));
-        }
-        else
-        {
-            marker = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            marker.transform.position = pos;
-            marker.transform.rotation = Quaternion.Euler(35f, 45f, 35f);
-            marker.transform.localScale = new Vector3(0.085f, 0.085f, 0.085f);
-            Destroy(marker.GetComponent<Collider>());
-        }
-
-        if (conflictMat != null && marker.GetComponent<Renderer>() != null)
-            marker.GetComponent<Renderer>().material = conflictMat;
-
-        marker.name = "MergeConflict_Marker";
-        return marker;
+        var obj = GameObject.CreatePrimitive(type); obj.name = name; obj.transform.SetParent(parent, false);
+        obj.GetComponent<Renderer>().sharedMaterial = mat; Destroy(obj.GetComponent<Collider>()); return obj;
     }
-
-    void CreateBranchRail(Vector3 startPos, Vector3 endPos, Material mat)
+    void Rail(Vector3 start, Vector3 end, Material mat)
     {
-        GameObject rail = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-        Destroy(rail.GetComponent<Collider>());
-
-        Vector3 centerPos = (startPos + endPos) / 2f;
-        Vector3 direction = endPos - startPos;
-        float distance = direction.magnitude;
-
-        rail.transform.position = centerPos;
-        rail.transform.up = direction.normalized;
-        rail.transform.localScale = new Vector3(0.018f, distance * 0.5f, 0.018f);
-
-        if (mat != null) rail.GetComponent<Renderer>().material = mat;
-
-        spawnedObjects.Add(rail);
+        var line = Primitive("Parent connection", PrimitiveType.Cylinder, graphVisuals.transform, mat);
+        line.transform.localPosition = (start + end) * 0.5f;
+        line.transform.localRotation = Quaternion.FromToRotation(Vector3.up, end - start);
+        line.transform.localScale = new Vector3(0.009f, Vector3.Distance(start, end) * 0.5f, 0.009f);
     }
-
-    void UpdateHUD(string statusLine, string codeSnippet)
+    void Label(string text, Vector3 pos, Color color, float height)
     {
-        if (statusAndCodeText != null)
-        {
-            statusAndCodeText.text = $"<b>{statusLine}</b>\n\n<color=#38BDF8>{codeSnippet}</color>";
-        }
+        var obj = new GameObject(text + " label"); obj.transform.SetParent(graphVisuals.transform, false); obj.transform.localPosition = pos;
+        var tmp = obj.AddComponent<TextMeshPro>(); tmp.text = text; tmp.fontSize = 10; tmp.color = color;
+        tmp.alignment = TextAlignmentOptions.Center; tmp.textWrappingMode = TextWrappingModes.NoWrap;
+        tmp.rectTransform.sizeDelta = new Vector2(6, 1); obj.transform.localScale = Vector3.one * height; labels.Add(obj.transform);
+    }
+    Material MakeMaterial(Color color)
+    {
+        var mat = new Material(Shader.Find("Universal Render Pipeline/Lit")); mat.color = color; mat.SetFloat("_Smoothness", 0.45f);
+        ownedMaterials.Add(mat); return mat;
+    }
+    void OnDestroy()
+    {
+        placementGeneration++;
+        if (graphRoot) Destroy(graphRoot); if (reticle) Destroy(reticle); if (previewStage) Destroy(previewStage);
+        foreach (var material in ownedMaterials) if (material) Destroy(material);
     }
 }

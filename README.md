@@ -1,0 +1,52 @@
+# Git AR Lab
+
+Interactive, in-memory Git lesson with a desktop preview and Android AR mode.
+The buttons teach Git concepts; they do not access or change a real Git repository.
+
+## Open after cloning
+
+1. Clone the repository, including `ContentPackages` (the XR simulation package is stored here).
+2. In Unity Hub choose **Add project from disk** and select the folder containing `Assets`, `Packages` and `ProjectSettings`.
+3. Use **Unity 6000.3.26f1** and let the first import finish.
+4. Open **Assets/Scenes/GitARScene.unity** (double-click), or choose **Git AR > Open application scene**.
+5. Press Play. The preview graph and interface are created when Play starts.
+
+An empty **Untitled** scene after cloning does not mean your assets are missing. Unity's local scene history is not committed to Git. The application scene is `GitARScene`, not `SampleScene`. A fresh empty scene is now opened automatically when possible.
+
+## Try the lesson
+
+Commit > Create branch > Commit > Switch to main > Commit > Merge to main.
+Cyan is main, violet is feature/auth, gold is HEAD. Branch creation moves a pointer without creating a commit. Merge uses an explicit `--no-ff` lesson so two parents remain visible. Conflict lesson stages different edits to one line; Resolve chooses timeout = 60 and creates a merge commit. Reset starts a new lesson. History is limited to 24 commits to keep a phone-sized graph usable.
+
+The desktop preview uses a virtual plinth. Hold the right mouse button to orbit. This preview does not validate real camera tracking.
+
+## Android AR
+
+- Install Android Build Support, SDK/NDK and OpenJDK for this editor through Unity Hub.
+- Build Profiles > Android > Switch Platform. GitARScene is the application build scene.
+- Project uses AR Foundation/ARCore 6.3.5, ARCore enabled on Android, IL2CPP + ARM64, OpenGLES3, minimum Android API 25, and AR camera background renderer features.
+- Build and Run to an **ARCore-supported Android phone** with Google Play Services for AR available. Allow camera permission on the phone.
+- Slowly scan a well-lit, textured table or floor. Aim the center ring at the surface and tap **Place graph** (or tap away from the interface).
+- Graph content is attached to a local AR anchor. Walk around it. **Move graph** rescans a surface while keeping the current history. **Reset lesson** resets history at the current placement.
+- If tracking pauses, move slowly back toward the scanned surface. No cloud anchors, account, or camera recording are used.
+- iOS is not configured: this repository has no ARKit provider. It needs separate iOS/ARKit setup and a Mac for an iOS build.
+
+## Checks and builds
+
+Use **Git AR > Run project checks** to verify model behavior and saved Android configuration. Use **Git AR > Build Android APK** for a development APK; the first Android import/build may take several minutes.
+For command-line validation (close the project in the editor first):
+
+    Unity.exe -batchmode -quit -projectPath <project-folder> -executeMethod GitARProjectTools.Validate -logFile <check-log>
+
+For an Android development APK:
+
+    Unity.exe -batchmode -quit -buildTarget Android -projectPath <project-folder> -executeMethod GitARProjectTools.BuildAndroid -logFile <build-log>
+
+Output: `Builds/Android/GitARLab.apk` (ignored by Git). A successful build is not a substitute for testing permission handling, plane detection, anchor stability and the interface on a real phone.
+
+## Main code
+
+- `Assets/Scripts/GitRepositoryModel.cs`: commit parents, branch pointers, merges, conflict lesson, reset.
+- `Assets/Scripts/ARGitVisualizer.cs`: AR placement and anchors, desktop preview, graph objects and labels.
+- `Assets/Scripts/GitARInterface.cs`: responsive interface, safe area and button states.
+- `Assets/Editor/GitARProjectTools.cs`: opening the right scene, checks and Android build entry point.
